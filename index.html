@@ -36,6 +36,12 @@ button.alt{background:#fff;color:var(--pink);box-shadow:inset 0 0 0 1.5px var(--
 .step{display:grid;grid-template-columns:52px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-top:1.5px solid var(--bg)}.step:first-child{border:0}
 .step svg{width:52px;height:46px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .qty{display:flex;gap:6px}.qty button{width:44px;padding:0;font-size:22px}.qty input{width:62px;text-align:center;padding:4px}
+.left{display:inline-block;white-space:nowrap;margin-top:4px;padding:2px 11px;border-radius:99px;background:#e2f5e6;color:#14592b;font-size:14px;font-weight:700}.left.low{background:#fff3c9;color:#6b4700}.left.out{background:#fde0e0;color:#a30b0b}.left:empty{display:none}
+.pk .no{display:block;color:#a30b0b;font-size:14px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}.cal b{font-size:13px;color:var(--soft)}
+.cal button{min-height:54px;padding:4px 0;border-radius:12px;color:#14592b;background:#e2f5e6;font-size:17px;line-height:1.15;border:2.5px solid transparent}.cal small{display:block;font-size:12px;font-weight:600}
+.cal .few{background:#fff3c9;color:#6b4700}.cal .full{background:#fde0e0;color:#a30b0b}.cal .past{background:none;color:var(--soft)}.cal button[aria-pressed=true]{border-color:var(--ink)}
+.calhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.calhead button{width:44px;padding:0;font-size:22px}
 .bar{position:sticky;bottom:0;background:var(--ink);color:#fff;z-index:2}.bar .row{max-width:1040px;margin:auto;padding:10px 16px;flex-wrap:nowrap}
 .bar .num{font-size:26px;font-weight:700}.bar small{display:block;line-height:1.3}
 .foot{background:var(--pink);color:#fff}.foot div{max-width:1040px;margin:auto;padding:26px 16px}.foot a{color:#fff}
@@ -44,11 +50,14 @@ button.alt{background:#fff;color:var(--pink);box-shadow:inset 0 0 0 1.5px var(--
 <main>
 <div id="done" class="card" hidden style="margin-bottom:28px"></div>
 <form id="book" novalidate>
+<section><h2>Check available dates</h2><div class="card">
+<div class="calhead"><button type="button" class="alt" id="prevM" aria-label="Previous month">‹</button><h3 id="calM" aria-live="polite"></h3><button type="button" class="alt" id="nextM" aria-label="Next month">›</button></div>
+<div class="cal" id="cal"></div><p id="calDay" class="wide" role="status" style="margin:12px 0 0;font-weight:700">Tap a date to see what is left and book it.</p></div></section>
 <section><h2>Pick a package</h2>
 <h3>Budget-friendly, price per day</h3><div class="pk" id="budget"></div>
 <h3>Birthday and christening, with souvenirs</h3><div class="pk" id="party" style="margin-bottom:8px"></div><p class="soft">The price covers 1 day. Extra days are charged at the regular chair and table rates, with no extra souvenirs.</p>
 <p class="soft">Don't need a package? Just add chairs and tables below. Tap a chosen package again to remove it.</p></section>
-<section><h2>Add chairs and tables</h2><div class="card" id="extras" style="padding-block:6px"></div></section>
+<section><h2>Add chairs and tables</h2><p class="soft" id="when"></p><div class="card" id="extras" style="padding-block:6px"></div></section>
 <section><h2>When and where</h2><div class="card fields">
 <label>Event date<input type="date" id="start" required></label>
 <label>Return date<input type="date" id="end" required></label>
@@ -119,7 +128,7 @@ const ICON={chairs:'<svg viewBox="0 0 52 46" aria-hidden="true"><path d="M16 3h2
 let cat,pick='',free=null,freeN=0;
 const qty=k=>Math.max(0,Math.min(500,parseInt($('q_'+k).value)||0));
 const chosen=()=>cat.packages.find(p=>p.id===pick);
-function drawPackages(){for(const kind of['budget','party'])$(kind).innerHTML=cat.packages.filter(p=>p.kind===kind).map(p=>`<button type="button" data-p="${p.id}" aria-pressed="${p.id===pick}"><span class="num">${peso(p.price)}</span><span>${list(p)}</span></button>`).join('')}
+function drawPackages(){for(const kind of['budget','party'])$(kind).innerHTML=cat.packages.filter(p=>p.kind===kind).map(p=>`<button type="button" data-p="${p.id}" aria-pressed="${p.id===pick}"><span class="num">${peso(p.price)}</span><span>${list(p)}<span class="no" data-no="${p.id}" hidden>Not enough left for your date</span></span></button>`).join('')}
 function refresh(){
   const p=chosen(),need={},n=days($('start').value,$('end').value),extra=n*KEYS.reduce((t,k)=>t+qty(k)*cat.rates[k],0);
   KEYS.forEach(k=>need[k]=qty(k)+(p?p[k]:0));
@@ -127,27 +136,63 @@ function refresh(){
   $('total').textContent=peso(total);
   $('sum').textContent=total?plural(n,'day')+': '+list({...need,magnets:p?.magnets,keychains:p?.keychains}):'Nothing chosen yet';
   $('themeBox').hidden=!party;$('addrBox').hidden=$('feeNote').hidden=$('method').value!=='Delivery';
-  const el=$('free');
+  const el=$('free'),picked=$('start').value,to=$('end').value,day=d=>nice(d,{month:'short',day:'numeric'});
+  // stock left beside each item: for the chosen date, or for today until one is chosen
+  $('when').textContent=!picked?'Showing what is left today. Choose your event date below to see that day.':'Showing what is left for '+day(picked)+(to>picked?' to '+day(to):'')+'.';
+  KEYS.forEach(k=>{const l=$('l_'+k),f=free&&free[k];
+    l.textContent=!free||f===null?'':f+' left';
+    l.className='left'+(f===0||picked&&need[k]>f?' out':f<=(k==='chairs'?5:1)?' low':'')});
+  document.querySelectorAll('[data-no]').forEach(x=>{const g=cat.packages.find(q=>q.id===x.dataset.no);
+    x.hidden=!(free&&picked&&KEYS.some(k=>free[k]!==null&&g[k]>free[k]))});
+  $('calDay').textContent=!picked?'Tap a date to see what is left and book it.':!free?'Checking '+day(picked)+'…':day(picked)+(to>picked?' to '+day(to):'')+': '+(KEYS.every(k=>free[k]===0)?'fully booked.':KEYS.filter(k=>free[k]!==null).map(k=>plural(free[k],WORD[k])).join(', ')+' left.');
+  drawCal();
+  if(!picked){el.className='wide soft';el.textContent="Choose a date to see what's available.";return}
   if(!free){el.className='wide soft';return}
   const known=KEYS.filter(k=>free[k]!==null),short=known.filter(k=>need[k]>free[k]);
   el.className='wide '+(short.length?'err':'soft');
   el.textContent=!known.length?'Jenie will confirm availability for this date.':short.length?'Not enough for that date: '+short.map(k=>`${plural(free[k],WORD[k])} left`).join(', ')+'.':'Available: '+known.map(k=>plural(free[k],WORD[k])).join(', ')+'.';
 }
-async function checkFree(){
-  const n=++freeN;free=null;
-  if(!$('start').value)return refresh();
-  $('free').textContent='Checking availability…';
-  try{const r=await call('getAvailability',$('start').value,$('end').value);if(n===freeN){free=r;refresh()}}
-  catch(e){if(n===freeN){$('free').textContent=e;$('free').className='wide err'}}
+async function checkFree(quiet){
+  if(!cat)return;
+  const n=++freeN,start=$('start').value,end=$('end').value;
+  if(quiet!==true){free=null;refresh();if(start)$('free').textContent='Checking availability…'}
+  try{const r=await call('getAvailability',start||cat.today,start?end:cat.today);if(n===freeN){free=r;refresh()}}
+  catch(e){if(n===freeN&&quiet!==true&&start){$('free').textContent=e;$('free').className='wide err'}}
 }
+// Calendar of the days still open
+let calMonth='',calHtml='';const calData={};
+const addMonth=(m,n)=>{const [y,x]=m.split('-').map(Number);return new Date(Date.UTC(y,x-1+n,1)).toISOString().slice(0,7)};
+function drawCal(){
+  if(!calMonth)calMonth=cat.today.slice(0,7);
+  const m=calMonth,first=new Date(m+'-01T00:00:00Z'),len=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate(),data=calData[m],s=$('start').value,e=$('end').value||s;
+  $('calM').textContent=nice(m+'-01',{month:'long',year:'numeric'});
+  $('prevM').disabled=m<=cat.today.slice(0,7);$('nextM').disabled=m>=addMonth(cat.today.slice(0,7),17);
+  let h=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<b>${x}</b>`).join('')+'<span></span>'.repeat(first.getUTCDay());
+  for(let i=1;i<=len;i++){
+    const d=m+'-'+String(i).padStart(2,'0'),f=data&&data[d],past=d<cat.today,known=f?KEYS.filter(k=>f[k]!==null):[];
+    const full=known.length&&known.every(k=>f[k]===0),few=!full&&known.some(k=>f[k]===0||k==='chairs'&&f[k]<=5);
+    const word=past||!f?'':full?'Full':few?'Few left':'Open';
+    h+=`<button type="button" data-d8="${d}" ${past?'disabled':''} class="${past?'past':full?'full':few?'few':''}" aria-pressed="${!!s&&d>=s&&d<=e}" aria-label="${nice(d,{month:'long',day:'numeric'})}${word?', '+word:''}">${i}<small>${word||'&nbsp;'}</small></button>`}
+  if(calHtml!==h){$('cal').innerHTML=calHtml=h}
+}
+async function loadCal(){const m=calMonth||(calMonth=cat.today.slice(0,7));try{calData[m]=await call('getCalendar',m);drawCal()}catch{}}
+const goMonth=n=>{calMonth=addMonth(calMonth,n);drawCal();loadCal()};
+$('prevM').onclick=()=>goMonth(-1);$('nextM').onclick=()=>goMonth(1);
+$('cal').onclick=e=>{const b=e.target.closest('[data-d8]');if(!b)return;const d=b.dataset.d8;$('start').value=$('end').value=$('end').min=d;checkFree();$('cal').querySelector(`[data-d8="${d}"]`)?.focus({preventScroll:true})};
+// Live stock: check again every 30 seconds while someone is using the page, and when they come back to it.
+let active=Date.now();
+['pointerdown','keydown','scroll'].forEach(t=>addEventListener(t,()=>active=Date.now(),{passive:true}));
+const live=()=>{if(cat&&!document.hidden&&!$('shop').hidden&&!$('send').disabled){checkFree(true);loadCal()}};
+setInterval(()=>{if(Date.now()-active<3e5)live()},30000);
+document.addEventListener('visibilitychange',live);
 document.addEventListener('click',e=>{
   const p=e.target.closest('[data-p]'),s=e.target.closest('[data-s]');
   if(p){pick=pick===p.dataset.p?'':p.dataset.p;document.querySelectorAll('[data-p]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.p===pick));refresh()}
   if(s){const i=$('q_'+s.dataset.s);i.value=Math.max(0,Math.min(500,(parseInt(i.value)||0)+Number(s.dataset.d)));refresh()}
 });
 $('extras').oninput=refresh;$('method').onchange=refresh;
-$('start').onchange=()=>{$('end').min=$('start').value;if(!$('end').value||$('end').value<$('start').value)$('end').value=$('start').value;checkFree()};
-$('end').onchange=checkFree;
+$('start').onchange=()=>{$('end').min=$('start').value;if(!$('end').value||$('end').value<$('start').value)$('end').value=$('start').value;if($('start').value>=cat.today&&$('start').value.slice(0,7)!==calMonth){calMonth=$('start').value.slice(0,7);loadCal()}checkFree()};
+$('end').onchange=()=>checkFree();
 $('book').onsubmit=async e=>{
   e.preventDefault();const err=$('bookErr'),btn=$('send');err.hidden=true;
   if(!cat)return;
@@ -159,8 +204,8 @@ $('book').onsubmit=async e=>{
     $('done').innerHTML=`<h2>Booking sent!</h2><p>Your booking code is <b class="num" style="font-size:28px;color:var(--pink)">${esc(r.ref)}</b></p><p>${nice(r.start)}, ${plural(r.days,'day')}, ${esc(r.method.toLowerCase())}, ${peso(r.items)}${r.method==='Delivery'?' plus the delivery fee for your location':''}. Jenie will contact you to confirm. Save or screenshot this code to check your status.</p>`;
     $('done').hidden=false;$('done').scrollIntoView({block:'center'});
     $('fref').value=r.ref;$('fphone').value=f.phone;
-    $('book').reset();pick='';free=null;freeN++;drawPackages();$('free').textContent="Choose a date to see what's available.";refresh();
-  }catch(x){err.textContent=x;err.hidden=false}
+    $('book').reset();pick='';drawPackages();$('start').value=f.start;$('end').value=f.end;checkFree();loadCal(); // same date, so the lower stock shows
+  }catch(x){err.textContent=x;err.hidden=false;checkFree(true);loadCal()}
   btn.disabled=false;btn.textContent='Book now';
 };
 const SAY={New:'Waiting for Jenie to confirm',Confirmed:'Confirmed',Out:'Items are with you',Returned:'Completed, thank you!',Cancelled:'Cancelled'};
@@ -179,7 +224,7 @@ let key='';
 const openOwner=()=>{show(true);$('toOwner').hidden=false;tok?load(call('ownerData',tok)):$('pin').focus()};
 $('toOwner').onclick=openOwner;
 google.script.url.getLocation(l=>{key=l.parameter.owner||'';if(key)openOwner()}); // only the private link opens the owner page
-$('toShop').onclick=()=>{show(false);if($('start').value)checkFree()};
+$('toShop').onclick=()=>{show(false);checkFree();loadCal()};
 function signOut(){tok=null;D=null;store.set('');$('panel').innerHTML='';$('tabs').hidden=$('out').hidden=true;$('login').hidden=false}
 $('out').onclick=()=>{signOut();$('oerr').textContent=''};
 $('login').onsubmit=async e=>{e.preventDefault();$('oerr').textContent='Signing in…';
@@ -248,8 +293,8 @@ P.onsubmit=async e=>{e.preventDefault();if(busy)return;const f=e.target,v=Object
   if(f.id==='pf'){busy=true;try{await call('ownerChangePin',tok,v.a,v.b);signOut();$('oerr').innerHTML='<span class="ok">PIN changed. Sign in with the new one.</span>'}catch(x){$('oerr').textContent=x}busy=false}
 };
 
-$('extras').innerHTML=KEYS.map(k=>`<div class="step">${ICON[k]}<span><b>${LABEL[k]}</b><br><span class="soft" id="r_${k}"></span></span><span class="qty"><button type="button" class="alt" data-s="${k}" data-d="-1" aria-label="One less ${LABEL[k]}">−</button><input id="q_${k}" type="number" min="0" max="500" inputmode="numeric" value="0" aria-label="${LABEL[k]} quantity"><button type="button" class="alt" data-s="${k}" data-d="1" aria-label="One more ${LABEL[k]}">+</button></span></div>`).join('');
-call('getCatalog').then(c=>{cat=c;KEYS.forEach(k=>$('r_'+k).textContent=peso(c.rates[k])+' each per day');$('start').min=$('end').min=c.today;drawPackages();refresh()}).catch(e=>{$('bookErr').textContent=e;$('bookErr').hidden=false});
+$('extras').innerHTML=KEYS.map(k=>`<div class="step">${ICON[k]}<span><b>${LABEL[k]}</b><br><span class="soft" id="r_${k}"></span><br><span class="left" id="l_${k}"></span></span><span class="qty"><button type="button" class="alt" data-s="${k}" data-d="-1" aria-label="One less ${LABEL[k]}">−</button><input id="q_${k}" type="number" min="0" max="500" inputmode="numeric" value="0" aria-label="${LABEL[k]} quantity"><button type="button" class="alt" data-s="${k}" data-d="1" aria-label="One more ${LABEL[k]}">+</button></span></div>`).join('');
+call('getCatalog').then(c=>{cat=c;KEYS.forEach(k=>$('r_'+k).textContent=peso(c.rates[k])+' each per day');$('start').min=$('end').min=c.today;drawPackages();checkFree();loadCal()}).catch(e=>{$('bookErr').textContent=e;$('bookErr').hidden=false});
 }
 </script>
 </body>
